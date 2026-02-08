@@ -1,0 +1,16 @@
+spring:
+  datasource:
+    url: jdbc:postgresql://localhost:5432/booking
+    username: booking
+    password: booking
+
+  jpa:
+    hibernate:
+      ddl-auto: update   # <-- CHANGE HERE
+    show-sql: true
+
+  flyway:
+    enabled: true
+
+server:
+  port: 8080

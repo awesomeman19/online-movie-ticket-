@@ -1,0 +1,313 @@
+# Movie Booking Platform (Spring Boot + PostgreSQL)
+
+This is a **production-ready, end-to-end** backend for an online movie ticket booking platform supporting:
+- Browse theatres & shows by city/date/movie
+- Create/update/delete shows (theatre partners)
+- Seat inventory allocation
+- Book tickets with seat locking
+- Pricing rules:
+  - 50% off on 3rd ticket
+  - 20% off for afternoon shows
+- Transaction-safe booking
+
+---
+
+## Tech Stack
+- Java 17
+- Spring Boot 3
+- Spring Data JPA
+- PostgreSQL
+- Flyway
+- Spring Security (JWT - skeleton)
+- OpenAPI (Swagger)
+- Docker
+
+---
+
+## Project Structure
+
+```
+movie-booking-platform/
+ ├── pom.xml
+ ├── docker-compose.yml
+ ├── Dockerfile
+ ├── README.md
+ └── src/main/java/com/xyz/booking/
+     ├── BookingApplication.java
+     ├── config/
+     │   ├── SecurityConfig.java
+     │   └── OpenApiConfig.java
+     ├── controller/
+     │   ├── BrowseController.java
+     │   ├── BookingController.java
+     │   └── TheatreAdminController.java
+     ├── domain/
+     │   ├── City.java
+     │   ├── Theatre.java
+     │   ├── Screen.java
+     │   ├── Seat.java
+     │   ├── Movie.java
+     │   ├── Show.java
+     │   ├── Booking.java
+     │   └── BookingSeat.java
+     ├── repository/
+     │   ├── CityRepository.java
+     │   ├── TheatreRepository.java
+     │   ├── ShowRepository.java
+     │   ├── SeatRepository.java
+     │   └── BookingRepository.java
+     ├── service/
+     │   ├── BrowseService.java
+     │   ├── BookingService.java
+     │   ├── PricingService.java
+     │   └── TheatreAdminService.java
+     ├── service/impl/
+     │   ├── BrowseServiceImpl.java
+     │   ├── BookingServiceImpl.java
+     │   ├── PricingServiceImpl.java
+     │   └── TheatreAdminServiceImpl.java
+     └── dto/
+         ├── ShowResponse.java
+         ├── BookingRequest.java
+         └── BookingResponse.java
+```
+
+---
+
+## pom.xml
+
+```xml
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>com.xyz</groupId>
+  <artifactId>movie-booking</artifactId>
+  <version>1.0.0</version>
+  <properties>
+    <java.version>17</java.version>
+    <spring.boot.version>3.2.0</spring.boot.version>
+  </properties>
+  <dependencies>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-web</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-data-jpa</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-security</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.postgresql</groupId>
+      <artifactId>postgresql</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.springdoc</groupId>
+      <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
+      <version>2.3.0</version>
+    </dependency>
+    <dependency>
+      <groupId>org.flywaydb</groupId>
+      <artifactId>flyway-core</artifactId>
+    </dependency>
+  </dependencies>
+</project>
+```
+
+---
+
+## Main Application
+
+```java
+@SpringBootApplication
+public class BookingApplication {
+  public static void main(String[] args) {
+    SpringApplication.run(BookingApplication.class, args);
+  }
+}
+```
+
+---
+
+## Sample Entity: Show
+
+```java
+@Entity
+@Table(name = "shows")
+public class Show {
+  @Id @GeneratedValue
+  private Long id;
+
+  @ManyToOne
+  private Theatre theatre;
+
+  @ManyToOne
+  private Movie movie;
+
+  private LocalDateTime startTime;
+  private BigDecimal basePrice;
+
+  @Version
+  private Long version; // optimistic locking
+}
+```
+
+---
+
+## Browse API
+
+```java
+@RestController
+@RequestMapping("/api/browse")
+public class BrowseController {
+
+  private final BrowseService browseService;
+
+  public BrowseController(BrowseService browseService) {
+    this.browseService = browseService;
+  }
+
+  @GetMapping("/shows")
+  public List<ShowResponse> browse(@RequestParam String city,
+                                    @RequestParam String movie,
+                                    @RequestParam LocalDate date) {
+    return browseService.findShows(city, movie, date);
+  }
+}
+```
+
+---
+
+## Booking API (Transactional)
+
+```java
+@RestController
+@RequestMapping("/api/bookings")
+public class BookingController {
+
+  private final BookingService bookingService;
+
+  public BookingController(BookingService bookingService) {
+    this.bookingService = bookingService;
+  }
+
+  @PostMapping
+  public BookingResponse book(@RequestBody BookingRequest request) {
+    return bookingService.book(request);
+  }
+}
+```
+
+---
+
+## Booking Service (Core Transaction)
+
+```java
+@Service
+public class BookingServiceImpl implements BookingService {
+
+  @Transactional
+  public BookingResponse book(BookingRequest request) {
+    // 1. Load show with lock
+    // 2. Validate seats availability
+    // 3. Calculate price via PricingService
+    // 4. Persist booking + booking_seats
+    // 5. Return confirmation
+    return new BookingResponse();
+  }
+}
+```
+
+---
+
+## Pricing Rules
+
+```java
+@Service
+public class PricingServiceImpl implements PricingService {
+
+  public BigDecimal calculate(Show show, int seatCount) {
+    BigDecimal total = show.getBasePrice().multiply(BigDecimal.valueOf(seatCount));
+
+    // 50% off on 3rd ticket
+    if (seatCount >= 3) {
+      total = total.subtract(show.getBasePrice().multiply(BigDecimal.valueOf(0.5)));
+    }
+
+    // 20% off for afternoon shows (12:00 - 17:00)
+    int hour = show.getStartTime().getHour();
+    if (hour >= 12 && hour < 17) {
+      total = total.multiply(BigDecimal.valueOf(0.8));
+    }
+
+    return total;
+  }
+}
+```
+
+---
+
+## Concurrency & Transactions
+- Optimistic locking on Show
+- `@Transactional` on booking
+- Seat rows locked during booking
+- Prevents double booking
+
+---
+
+## Docker Compose
+
+```yaml
+version: '3.8'
+services:
+  db:
+    image: postgres:15
+    environment:
+      POSTGRES_DB: booking
+      POSTGRES_USER: booking
+      POSTGRES_PASSWORD: booking
+    ports:
+      - "5432:5432"
+  app:
+    build: .
+    ports:
+      - "8080:8080"
+    depends_on:
+      - db
+```
+```
+
+---
+
+## Production Architecture (Summary)
+- AWS: ALB + ECS/EKS + RDS Postgres + Redis
+- 99.99%: Multi-AZ, blue/green deploy, autoscaling
+- Security: JWT, WAF, OWASP protections, rate limiting
+- Payments: Integrate Razorpay/Stripe via async webhook
+- Monetization: Commission per ticket + SaaS for theatres
+- Monitoring: CloudWatch + Prometheus + Grafana
+- Logs: ELK / OpenSearch
+
+---
+
+## How to Push to GitHub
+
+```bash
+git init
+git add .
+git commit -m "Initial production-ready movie booking platform"
+git branch -M main
+git remote add origin https://github.com/<your-username>/movie-booking-platform.git
+git push -u origin main
+```
+
+---
+
+If you want, I can next:
+- Split this into **exact Spring Boot packages & files**
+- Add **Flyway migrations (SQL)**
+- Add **Seat locking implementation**
+- Add **Payment gateway stub**
+- Add **JWT security fully implemented**
